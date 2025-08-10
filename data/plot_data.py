@@ -7,20 +7,12 @@ DATA_PATH = "data/dados_finais.csv"
 PLOTS_DIR = "data/plots"
 
 def plot_forecast():
-    # Garantir diretório de saída
     os.makedirs(PLOTS_DIR, exist_ok=True)
-
-    # Carregar previsão e dados reais
     forecast = pd.read_csv(FORECAST_PATH, parse_dates=["ds"])
     df = pd.read_csv(DATA_PATH, parse_dates=["ds"])
 
-    # Criar figura
     plt.figure(figsize=(14, 6))
-
-    # Dados reais
     plt.plot(df["ds"], df["y"], label="Dados reais", color="black", linewidth=1)
-
-    # Previsão
     plt.plot(forecast["ds"], forecast["yhat"], label="Previsão", color="blue", linewidth=1.5)
 
     # Intervalo 80%
@@ -43,7 +35,7 @@ def plot_forecast():
         label="Intervalo 95%"
     )
 
-    # Configurações do gráfico
+    # Configurações para plotar o gráfico
     plt.title("Previsão de Fluxo de Caixa", fontsize=16)
     plt.xlabel("Data", fontsize=12)
     plt.ylabel("Fluxo de Caixa", fontsize=12)

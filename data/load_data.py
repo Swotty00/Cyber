@@ -47,5 +47,3 @@ def load_data() -> Tuple[pd.DataFrame, pd.DataFrame]:
 
 if __name__ == "__main__":
     df1, df2 = load_data()
-    print(df1.head())
-    print(df2.head())

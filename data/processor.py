@@ -78,7 +78,6 @@ def process_data(saldo_inicial_2024: float = None) -> pd.DataFrame:
     datas_completas = pd.date_range(start=data_min, end=data_max, freq="D")
     df_all = df_all.set_index("Data").reindex(datas_completas)
 
-
     '''
     ---- Revisar ----
     '''
@@ -90,7 +89,7 @@ def process_data(saldo_inicial_2024: float = None) -> pd.DataFrame:
 
     df_all = df_all.reset_index().rename(columns={"index": "Data"})
 
-    # Cálculo de saldo com base no saldo inicial de 2024
+    # Cálculo de saldo com base no saldo inicial de 2024 (Precisou ser estimado)
     if saldo_inicial_2024 is not None:
         if pd.Timestamp("2024-01-01") in df_all["Data"].values:
             idx_inicio_2024 = df_all[df_all["Data"] == "2024-01-01"].index[0]

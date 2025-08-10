@@ -1,62 +1,38 @@
-import logging
-from pathlib import Path
-from math import sqrt
-from typing import Tuple
-
-import numpy as np
 import pandas as pd
-from joblib import dump
 from prophet import Prophet
 from prophet.diagnostics import cross_validation, performance_metrics
-from sklearn.metrics import mean_absolute_error, mean_squared_error
+from joblib import dump
+from sklearn.metrics import mean_squared_error, mean_absolute_error
+import numpy as np
+from math import sqrt
 
-# ---------------------------
-# Configurações e constantes
-# ---------------------------
-MODEL_DIR = Path("model")
-DATA_DIR = Path("data")
+MODEL_PATH = "model/prophet_model.joblib"
+FORECAST_PATH = "model/forecast_results.csv"
 
-MODEL_PATH = MODEL_DIR / "prophet_model.joblib"
-FORECAST_PATH = MODEL_DIR / "forecast_results.csv"
-DATA_FILE = DATA_DIR / "dados_finais.csv"
+# Carrega os dados processados em processor.py
+def load_data():
+    df = pd.read_csv("data/dados_finais.csv", parse_dates=["ds"])
+    return df
 
-# Configura logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s"
-)
-
-# ---------------------------
-# Funções principais
-# ---------------------------
-def load_data(path: Path = DATA_FILE) -> pd.DataFrame:
-    """Carrega o dataset processado."""
-    logging.info(f"Carregando dados de {path}")
-    return pd.read_csv(path, parse_dates=["ds"])
-
-
-def train_model(df_train: pd.DataFrame, interval_width: float = 0.80) -> Prophet:
-    """Treina um modelo Prophet."""
+# Treina o modelo Prophet para previsão de 80%
+def train_model(df_train):
     model = Prophet(
-        interval_width=interval_width,
+        interval_width=0.80,
         weekly_seasonality=True,
         yearly_seasonality=True,
         daily_seasonality=False
     )
     model.fit(df_train)
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
     dump(model, MODEL_PATH)
-    logging.info(f"Modelo salvo em {MODEL_PATH}")
+    print(f"--- Modelo salvo em {MODEL_PATH} ---")
     return model
 
-
-def forecast_model(model: Prophet, periods: int, freq: str) -> pd.DataFrame:
-    """Gera previsões para 80% e 95% de confiança."""
+# Faz a previsão do modelo para o futuro
+def forecast_model(model, periods, freq):
     future = model.make_future_dataframe(periods=periods, freq=freq)
-
     forecast_80 = model.predict(future)
 
-    # Modelo para 95%
+    # Previsão de 95%
     model_95 = Prophet(
         interval_width=0.95,
         weekly_seasonality=True,
@@ -71,42 +47,39 @@ def forecast_model(model: Prophet, periods: int, freq: str) -> pd.DataFrame:
     forecast["yhat_upper_95"] = forecast_95["yhat_upper"]
 
     forecast.to_csv(FORECAST_PATH, index=False)
-    logging.info(f"Previsões salvas em {FORECAST_PATH}")
+    print(f"--- Previsão salva em {FORECAST_PATH} ---")
     return forecast
 
-
-def evaluate_model(forecast: pd.DataFrame, df_test: pd.DataFrame) -> None:
-    """Avalia o desempenho do modelo."""
+# Determina a precisão da previsão
+def evaluate_model(forecast, df_test):
     forecast_test = forecast[forecast["ds"].isin(df_test["ds"])]
-    y_true, y_pred = df_test["y"].values, forecast_test["yhat"].values
+    y_true = df_test["y"].values
+    y_pred = forecast_test["yhat"].values
 
     rmse = sqrt(mean_squared_error(y_true, y_pred))
     mae = mean_absolute_error(y_true, y_pred)
+
     coverage_80 = np.mean((y_true >= forecast_test["yhat_lower"]) &
                           (y_true <= forecast_test["yhat_upper"])) * 100
     coverage_95 = np.mean((y_true >= forecast_test["yhat_lower_95"]) &
                           (y_true <= forecast_test["yhat_upper_95"])) * 100
 
-    logging.info(f"Avaliação no conjunto de teste:")
-    logging.info(f"RMSE: {rmse:.2f} | MAE: {mae:.2f}")
-    logging.info(f"Cobertura 80%: {coverage_80:.2f}% | Cobertura 95%: {coverage_95:.2f}%")
+    print("\n--- Avaliação no conjunto de teste ---")
+    print(f"RMSE: {rmse:.2f} | MAE: {mae:.2f}")
+    print(f"Cobertura 80%: {coverage_80:.2f}% | Cobertura 95%: {coverage_95:.2f}%")
 
-
-def run_cross_validation(model: Prophet) -> None:
-    """Executa validação cruzada e imprime métricas médias."""
+# Faz a validação cruzada do modelo (Explicado no Relatório)
+def run_cross_validation(model):
     df_cv = cross_validation(model, initial="365 days", period="180 days", horizon="90 days")
     df_p = performance_metrics(df_cv)
-    metrics_mean = df_p[["rmse", "mae"]].mean().to_dict()
-    logging.info(f"Validação cruzada (médias): {metrics_mean}")
+    print("\n--- Validação Cruzada (médias) ---")
+    print(df_p[["rmse", "mae"]].mean().to_dict())
 
-
-# ---------------------------
-# Execução principal
-# ---------------------------
 if __name__ == "__main__":
+    print("--- Carregando dados... ---")
     df = load_data()
 
-    data_corte = pd.Timestamp("2024-12-30")
+    data_corte = "2024-12-30"
     df_train = df[df["ds"] < data_corte]
     df_test = df[df["ds"] >= data_corte]
 
