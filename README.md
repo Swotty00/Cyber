@@ -49,9 +49,6 @@ Cyber/
 ├── model/                         # Trained model artifacts
 │   └── ...                        # Serialized model files (.pkl, .joblib, etc.)
 │
-├── ascendant-talon-468503-p0-     # GCP Service Account credentials
-│   45194feb70c1.json              # ⚠️  Should NEVER be committed (see Security Notice)
-│
 └── README.md
 ```
 
