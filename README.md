@@ -1,220 +1,131 @@
-<div align="center">
+# Previsão de Fluxo de Caixa com Prophet
 
-# 🛡️ Cyber
+Previsão do fluxo de caixa diário a partir dos lançamentos de um livro-caixa (Google Sheets), usando o Prophet com sazonalidade semanal e anual. O projeto cobre a ingestão via API, a normalização de duas planilhas com formatos diferentes, o treino, a avaliação em um período de teste reservado e a validação cruzada temporal.
 
-### Machine Learning Pipeline for Cybersecurity Analysis
-
-[![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Google Cloud](https://img.shields.io/badge/Google%20Cloud-Integrated-4285F4?style=for-the-badge&logo=googlecloud&logoColor=white)](https://cloud.google.com/)
-[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
-[![Status](https://img.shields.io/badge/Status-Active-brightgreen?style=for-the-badge)]()
-
-> An end-to-end machine learning pipeline that ingests cybersecurity data from Google Sheets, processes it, and trains predictive models for threat detection and analysis.
-
-</div>
+> **Contexto:** projeto inicial de previsão de fluxo de caixa dentro da CEFET Jr., empresa júnior do CEFET-RJ.
+> **Dados:** livro-caixa da CEFET Jr., usado com autorização. Os dados não devem ser reproduzidos nem distribuídos por terceiros (ver "Sobre os dados").
 
 ---
 
-## 📋 Table of Contents
-
-- [Overview](#-overview)
-- [Project Structure](#-project-structure)
-- [Features](#-features)
-- [Prerequisites](#-prerequisites)
-- [Installation](#-installation)
-- [Configuration](#-configuration)
-- [Usage](#-usage)
-- [Data Pipeline](#-data-pipeline)
-- [Model](#-model)
-- [Security Notice](#-security-notice)
-- [Contributing](#-contributing)
-
----
-
-## 🔍 Overview
-
-**Cyber** is a Python-based machine learning project focused on cybersecurity data analysis. It connects to Google Sheets as a data source via a GCP service account, processes security-related datasets, and feeds them into a trained ML model for classification or anomaly detection tasks.
-
-This project bridges **data accessibility** (via Google Sheets) and **ML-powered security intelligence**, making it easy to iterate on datasets and models without complex infrastructure.
-
----
-
-## 📁 Project Structure
+## Pipeline
 
 ```
-Cyber/
-├── data/                          # Raw and processed datasets
-│   └── ...                        # Security event data files
-│
-├── model/                         # Trained model artifacts
-│   └── ...                        # Serialized model files (.pkl, .joblib, etc.)
-│
-└── README.md
+Google Sheets (2 planilhas "Livro Diário")
+        │  data/load_data.py   — gspread + service account
+        ▼
+Normalização e série diária
+        │  data/processor.py   — gera data/dados_finais.csv
+        ▼
+Treino, previsão e avaliação
+        │  model/ml_prophet.py — gera model/prophet_model.joblib e model/forecast_results.csv
+        ▼
+Gráfico
+           data/plot_data.py   — gera data/plots/forecast_plot.png
 ```
 
-### Key Directories
+### 1. Ingestão (`data/load_data.py`)
+Conecta ao Google Sheets com uma service account do Google Cloud e lê a aba "Livro Diário" de duas planilhas: uma de 2021–2023 e outra de 2024–2025.
 
-| Directory | Purpose |
-|-----------|---------|
-| `data/` | Holds raw and pre-processed cybersecurity datasets used for training and evaluation |
-| `model/` | Stores serialized model artifacts generated after training |
+### 2. Processamento (`data/processor.py`)
+- As duas planilhas usam nomes de coluna diferentes ("Recebido"/"Pago" e "Entrada"/"Saída"). A função `normalize_cashflow` detecta o formato e converte para um esquema único `Data, Entrada, Saida`.
+- Os valores monetários em texto (`R$ 1.234,56`) são convertidos para número. As datas são lidas no formato brasileiro (`dayfirst=True`).
+- O fluxo diário é calculado como `Entrada − Saída` e agregado por dia.
+- A série é reindexada para frequência diária contínua (de 01/11/2021 a 30/07/2025, 1.368 dias). Os dias sem lançamento são preenchidos por interpolação linear. As bordas da série, onde a interpolação não alcança, são preenchidas por média móvel centrada de 7 dias. A justificativa está em "Decisões de dados".
+- O saldo acumulado é reconstruído a partir de um saldo inicial em 01/01/2024, que precisou ser estimado.
+- A saída está no formato do Prophet (`ds`, `y`).
 
----
+### 3. Modelo (`model/ml_prophet.py`)
+- **Prophet** com sazonalidade semanal e anual, sem sazonalidade diária.
+- **Split temporal:** treino até 29/12/2024 (1.155 dias) e teste de 30/12/2024 a 30/07/2025 (213 dias). Não há embaralhamento, para evitar vazamento do futuro no treino.
+- **Intervalos de previsão de 80% e 95%.** Como o Prophet calcula um único `interval_width` por modelo, um segundo modelo é treinado sobre o mesmo histórico só para obter o intervalo de 95%.
+- **Avaliação no teste:** RMSE, MAE e cobertura empírica dos intervalos (percentual de dias reais dentro de cada faixa).
+- **Validação cruzada temporal** (`prophet.diagnostics.cross_validation`): janela inicial de 365 dias, novo corte a cada 180 dias e horizonte de 90 dias.
 
-## ✨ Features
+## Resultados
 
-- **Google Sheets Integration** — Pulls cybersecurity datasets directly from Google Sheets using the Google Cloud API, enabling collaborative and real-time data updates without touching local files.
-- **Automated Data Pipeline** — Handles data ingestion, cleaning, and preprocessing in a structured workflow from raw input to model-ready format.
-- **ML Model Training** — Trains a machine learning model on labeled cybersecurity data for tasks such as intrusion detection, anomaly classification, or threat scoring.
-- **Model Persistence** — Serializes trained models to the `model/` directory for reuse and deployment without retraining.
-- **GCP Service Account Auth** — Uses Google Cloud service account credentials for secure, programmatic access to Google APIs.
+Versão atual, ainda com os dias sem lançamento preenchidos por interpolação (ver Limitações). Valores em R$ por dia, no teste de 30/12/2024 a 30/07/2025 (213 dias).
 
----
+| Modelo | RMSE | MAE |
+|---|---|---|
+| **Prophet** | 3.228,05 | 1.638,22 |
+| Baseline: prever 0 | 3.171,20 | 1.507,49 |
+| Baseline: média do treino | 3.171,46 | 1.501,59 |
+| Baseline: mediana do treino | 3.182,39 | 1.496,90 |
+| Baseline: média por dia da semana | 3.183,07 | 1.518,12 |
+| Baseline: repetir a última semana do treino | 3.376,55 | 2.144,68 |
 
-## 🛠 Prerequisites
+| Intervalo | Cobertura nominal | Cobertura no teste |
+|---|---|---|
+| 80% | 80% | 90,14% |
+| 95% | 95% | 96,24% |
 
-- Python 3.8 or higher
-- A Google Cloud Platform project with the **Google Sheets API** and **Google Drive API** enabled
-- A GCP service account with access to the relevant spreadsheet
+Validação cruzada (4 cortes no período de treino, horizonte de 90 dias): RMSE médio de 2.239,66 e MAE médio de 1.520,35.
 
----
+**Leitura dos resultados.** No período de teste, o Prophet **não supera** baselines constantes. Prever fluxo zero todo dia, ou a média do treino, erra menos. O fluxo diário tem média próxima de zero (R$ 14) e desvio de R$ 3.171, ou seja, é dominado por lançamentos pontuais que a sazonalidade semanal e anual não explica. Os intervalos são mais largos que o necessário: o de 80% contém 90% dos dias reais. Os próximos passos estão em "Limitações e próximos passos".
 
-## 📦 Installation
+![Previsão](data/plots/forecast_plot.png)
 
-1. **Clone the repository**
+## Decisões de dados
+
+### Dias sem lançamento: por que interpolar
+
+O livro-caixa tem dias sem nenhum lançamento, e esses dias não significam todos a mesma coisa. Houve períodos em que ninguém registrava as movimentações, como nas trocas de gestão. Preencher esses períodos com zero faria o modelo aprender que não houve entrada nem saída de dinheiro, o que é falso. Por isso, a versão atual interpola linearmente os dias vazios, em vez de usar zero.
+
+### O que uma análise posterior mostrou
+
+Uma análise das lacunas, feita depois do treino, mostrou que a interpolação resolve mal os dois casos:
+
+| Tamanho da lacuna | Lacunas | Dias |
+|---|---|---|
+| 1 a 3 dias | 140 | 229 |
+| 4 a 7 dias | 16 | 75 |
+| 12 dias (nov/2021) | 1 | 12 |
+| 96 dias (out/2023 a jan/2024) | 1 | 96 |
+
+- **Lacunas curtas (156 das 158) são, em sua maioria, ausência real de movimento.** 188 dos 412 dias interpolados são sábados ou domingos. A interpolação leva valores de dias úteis para o fim de semana e distorce a sazonalidade semanal que o modelo tenta aprender.
+- **Na lacuna longa, a interpolação também afirma algo que não se sabe.** A reta entre o dia anterior (−R$ 1.070,66) e o seguinte (−R$ 1.400,00) preenche 96 dias com saídas de cerca de R$ 1.200 por dia.
+- **O período de teste também tem dias interpolados** (40 de 213). Parte das métricas mede o erro contra valores preenchidos, e não observados.
+
+### Correção planejada
+
+Separar três situações:
+
+1. **Dia sem lançamento num período com registro → 0.**
+2. **Período sem registro → valor ausente (NaN).** O Prophet ajusta o modelo ignorando valores ausentes no histórico, então não aprende nem zero nem uma movimentação inventada. Esses dias também saem da avaliação. Critério proposto: lacunas acima de 7 dias, confirmadas pelo histórico de gestões.
+3. **Eventos anuais em datas variáveis → parâmetro `holidays` do Prophet**, com as datas de cada ano.
+
+## Limitações e próximos passos
+
+- **O modelo não supera baselines simples no nível diário.** Os próximos passos são incluir os baselines no código de avaliação e testar a previsão agregada por semana ou por mês, que é a granularidade útil para planejar caixa.
+- **Tratamento das lacunas:** ver "Decisões de dados".
+- **Janela inicial da validação cruzada curta demais.** Com `initial="365 days"`, o primeiro corte tem menos de um ano de dados para estimar a sazonalidade anual, e o Prophet emite um aviso sobre isso. A correção prevista é `initial="730 days"`.
+- **Os baselines da tabela de resultados foram calculados à parte,** sobre o mesmo split. Ainda não estão no código.
+- **Saldo inicial estimado.** O saldo de 01/01/2024 não estava nas planilhas, e essa data cai dentro da lacuna de 96 dias. O saldo acumulado serve só para leitura e não entra no modelo.
+- **Uma única série, sem variáveis externas.** O modelo não usa calendário de eventos, feriados nem regressores.
+
+## Como rodar
+
+Pré-requisito: Python 3.10+ (64 bits).
 
 ```bash
-git clone https://github.com/Swotty00/Cyber.git
-cd Cyber
-```
-
-2. **Create and activate a virtual environment** *(recommended)*
-
-```bash
-python -m venv venv
-source venv/bin/activate        # On Windows: venv\Scripts\activate
-```
-
-3. **Install dependencies**
-
-```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-> If a `requirements.txt` is not present, the core dependencies are likely:
-> ```bash
-> pip install gspread google-auth pandas scikit-learn numpy
-> ```
-
----
-
-## ⚙️ Configuration
-
-This project uses a **GCP service account** to authenticate with Google APIs.
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a service account under your project
-3. Download the JSON key file
-4. Rename it or reference it in your script
-5. **Share your Google Sheet** with the service account email (e.g., `sheets-ml@your-project.iam.gserviceaccount.com`)
-
-> ⚠️ **Never commit your credentials file to version control.** See the [Security Notice](#-security-notice) below.
-
-Store the credentials path in an environment variable:
+O arquivo `data/dados_finais.csv` já vem no repositório, então os passos 2 e 3 rodam sem credenciais. O passo 1 lê as planilhas originais e exige uma service account do Google Cloud com acesso de leitura a elas. O arquivo JSON da credencial **não** está no repositório e é ignorado pelo `.gitignore`. Coloque-o em `data/` com o nome esperado por `load_data.py`, ou ajuste o caminho no código.
 
 ```bash
-export GOOGLE_APPLICATION_CREDENTIALS="path/to/your-service-account.json"
+# 1. Processamento: rode de dentro de data/ (o import e o CSV de saída são relativos a essa pasta)
+cd data && python processor.py && cd ..
+
+# 2. Treino e avaliação: rode da raiz
+python model/ml_prophet.py
+
+# 3. Gráfico: rode da raiz
+python data/plot_data.py
 ```
 
-Or reference it directly in code:
+## Sobre os dados
 
-```python
-import gspread
-from google.oauth2.service_account import Credentials
-
-creds = Credentials.from_service_account_file("your-credentials.json", scopes=[...])
-client = gspread.authorize(creds)
-```
-
----
-
-## 🚀 Usage
-
-### 1. Data Ingestion
-
-Pull the latest cybersecurity data from Google Sheets:
-
-```bash
-python data/ingest.py
-```
-
-### 2. Train the Model
-
-```bash
-python model/train.py
-```
-
-### 3. Run Inference / Prediction
-
-```bash
-python model/predict.py --input data/sample.csv
-```
-
-> **Note:** Script names may vary. Check the contents of `data/` and `model/` for the actual entry points.
-
----
-
-## 🔄 Data Pipeline
-
-```
-Google Sheets (Source)
-        │
-        ▼
-  GCP Service Account Auth
-        │
-        ▼
-  Data Ingestion Script  (data/)
-        │
-        ▼
-  Preprocessing & Feature Engineering
-        │
-        ▼
-  Model Training          (model/)
-        │
-        ▼
-  Serialized Model Artifact
-```
-
-The pipeline is designed to be re-run as new security data becomes available in the spreadsheet, allowing continuous model improvement.
-
----
-
-## 🤖 Model
-
-The model stored in `model/` is trained on cybersecurity event data and is designed for tasks such as:
-
-- **Intrusion Detection** — Classifying network events as benign or malicious
-- **Anomaly Detection** — Identifying unusual patterns in security logs
-- **Threat Scoring** — Assigning risk scores to events or entities
-
-Model evaluation metrics (accuracy, precision, recall, F1) should be logged during training and can be extended with tools like MLflow or Weights & Biases.
-
-## 🤝 Contributing
-
-Contributions are welcome! To get started:
-
-1. Fork the repository
-2. Create a new branch (`git checkout -b feature/your-feature`)
-3. Commit your changes (`git commit -m 'Add your feature'`)
-4. Push to the branch (`git push origin feature/your-feature`)
-5. Open a Pull Request
-
-Please make sure not to include any credentials or sensitive data in your contributions.
-
----
-
-<div align="center">
-
-Made with 🐍 Python · Powered by Google Cloud · Built for Security
-
-</div>
+Os dados são da CEFET Jr. e foram usados com autorização. Eles não devem ser distribuídos nem reutilizados por terceiros.
