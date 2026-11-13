@@ -3,12 +3,22 @@ import gspread
 import os
 import logging
 from typing import Tuple
+from dotenv import load_dotenv
 
+# Carrega as variáveis do arquivo .env (procurado a partir desta pasta, subindo até a raiz)
+load_dotenv()
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s"
 )
+
+# Lê uma variável de ambiente obrigatória
+def get_env(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(f"Variável de ambiente {name} não definida. Veja 'Como rodar' no README.")
+    return value
 
 # Conexão com a API do Cloud
 def connect_to_gs(credentials_file:str)->gspread.client.Client:
@@ -36,8 +46,8 @@ def load_worksheet_as_df(client:gspread.client.Client, sheet_id:str, worksheet_n
 def load_data() -> Tuple[pd.DataFrame, pd.DataFrame]:
     credentials_path = os.path.join(os.getcwd(), "ascendant-talon-468503-p0-45194feb70c1.json")
 
-    VP24_25_ID = "REMOVIDO"
-    VP21_23_ID = "REMOVIDO"
+    VP24_25_ID = get_env("VP24_25_SHEET_ID")
+    VP21_23_ID = get_env("VP21_23_SHEET_ID")
 
     client = connect_to_gs(credentials_path)
     df1 = load_worksheet_as_df(client, VP24_25_ID, "Livro Diário")
